@@ -371,6 +371,7 @@ export class MongoController {
 		sort: Sort,
 		page: number,
 		pageSize: number,
+		projection?: Document,
 	): Promise<ControllerResult<PaginatedDocuments>> {
 		return this.run('Could not run the query', async () => {
 			const collection = this.client.db(dbName).collection(collectionName);
@@ -383,6 +384,7 @@ export class MongoController {
 			}
 			const cursor = collection.find(filter, this.documentReadOptions);
 			if (sort && Object.keys(sort).length > 0) cursor.sort(sort);
+			if (projection) cursor.project(projection);
 			const documents = await cursor
 				.skip((page - 1) * pageSize)
 				.limit(pageSize + 1)
@@ -432,6 +434,7 @@ export class MongoController {
 		limit: number,
 		filter: Filter<Document> = {},
 		sort?: Sort,
+		projection?: Document,
 	): Promise<ControllerResult<{ documents: Document[]; truncated: boolean }>> {
 		return this.run('Could not read the documents', async () => {
 			const cursor = this.client
@@ -439,6 +442,7 @@ export class MongoController {
 				.collection(collectionName)
 				.find(filter, this.documentReadOptions);
 			if (sort && Object.keys(sort).length > 0) cursor.sort(sort);
+			if (projection) cursor.project(projection);
 			const documents = await cursor.limit(limit + 1).toArray();
 			const truncated = documents.length > limit;
 			if (truncated) documents.pop();

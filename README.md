@@ -49,7 +49,7 @@ Mongonaut is built with Next.js, React, TypeScript, and the official MongoDB Nod
 * Browse MongoDB databases and collections
 * View server, database, and collection information
 * Browse large collections with pagination and a selectable page size
-* Filter and sort documents with MongoDB queries
+* Filter and sort documents with MongoDB queries, and load only the fields you need
 * Run aggregation pipelines
 * Create, edit, and delete documents without losing BSON types
 * Get a warning instead of a silent overwrite when someone else changed the same document

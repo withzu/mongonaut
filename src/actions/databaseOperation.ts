@@ -233,6 +233,7 @@ export interface DocumentQuery {
 	mode?: 'browse' | 'find' | 'aggregate';
 	filter?: string;
 	sort?: string;
+	projection?: string;
 	pipeline?: string;
 }
 
@@ -245,14 +246,28 @@ export interface LoadDocumentsInput extends DocumentQuery {
 
 function resolveMode(query: DocumentQuery): 'browse' | 'find' | 'aggregate' {
 	if (query.mode === 'aggregate' && query.pipeline) return 'aggregate';
-	if (query.mode === 'find' || query.filter || query.sort) return 'find';
+	if (query.mode === 'find' || query.filter || query.sort || query.projection) return 'find';
 	return 'browse';
 }
 
-function parseFilterAndSort(query: DocumentQuery): { filter: Filter<Document>; sort: Sort } {
+function parseProjection(text: string | undefined): Document | undefined {
+	if (!text) return undefined;
+	const parsed = parseDocumentJson(text);
+	if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+		throw new Error('The projection must be a JSON object');
+	}
+	return Object.keys(parsed).length > 0 ? (parsed as Document) : undefined;
+}
+
+function parseFindQuery(query: DocumentQuery): {
+	filter: Filter<Document>;
+	sort: Sort;
+	projection: Document | undefined;
+} {
 	return {
 		filter: query.filter ? (parseDocumentJson(query.filter) as Filter<Document>) : {},
 		sort: query.sort ? (parseDocumentJson(query.sort) as Sort) : {},
+		projection: parseProjection(query.projection),
 	};
 }
 
@@ -305,18 +320,27 @@ export const loadDocuments = async (
 	if (mode === 'find') {
 		let filter: Filter<Document>;
 		let sort: Sort;
+		let projection: Document | undefined;
 		try {
-			({ filter, sort } = parseFilterAndSort(input));
+			({ filter, sort, projection } = parseFindQuery(input));
 		} catch (error) {
 			return failure(messageOf(error, 'Invalid query JSON'));
 		}
 
 		if (!isServerJsAllowed()) {
-			const serverJs = findServerJsOperators([filter, sort]);
+			const serverJs = findServerJsOperators([filter, sort, projection]);
 			if (serverJs.length > 0) return failure(serverJsMessage(serverJs));
 		}
 
-		const result = await mongo.findDocuments(database, collection, filter, sort, page, pageSize);
+		const result = await mongo.findDocuments(
+			database,
+			collection,
+			filter,
+			sort,
+			page,
+			pageSize,
+			projection,
+		);
 		if (!result.success) return result;
 		return success(toDocumentPage(result.data));
 	}
@@ -378,18 +402,20 @@ export const exportCollection = async (
 
 		let filter: Filter<Document>;
 		let sort: Sort;
+		let projection: Document | undefined;
 		try {
-			({ filter, sort } = mode === 'find' ? parseFilterAndSort(query) : { filter: {}, sort: {} });
+			({ filter, sort, projection } =
+				mode === 'find' ? parseFindQuery(query) : { filter: {}, sort: {}, projection: undefined });
 		} catch (error) {
 			return failure(messageOf(error, 'Invalid query JSON'));
 		}
 
 		if (mode === 'find' && !isServerJsAllowed()) {
-			const serverJs = findServerJsOperators([filter, sort]);
+			const serverJs = findServerJsOperators([filter, sort, projection]);
 			if (serverJs.length > 0) return failure(serverJsMessage(serverJs));
 		}
 
-		result = await mongo.exportDocuments(database, collection, limit, filter, sort);
+		result = await mongo.exportDocuments(database, collection, limit, filter, sort, projection);
 	}
 
 	if (!result.success) return result;

@@ -37,6 +37,7 @@ interface QueryPanelProps {
 	defaultMode?: QueryMode;
 	defaultFilter?: string;
 	defaultSort?: string;
+	defaultProjection?: string;
 	defaultPipeline?: string;
 }
 
@@ -57,6 +58,38 @@ const PIPELINE_PLACEHOLDER = `[
   { "$match": {} },
   { "$group": { "_id": "$status", "count": { "$sum": 1 } } }
 ]`;
+
+type ProjectionMode = 'include' | 'exclude';
+
+function buildProjection(fields: string, mode: ProjectionMode): Record<string, 0 | 1> | null {
+	const names = fields
+		.split(',')
+		.map(name => name.trim())
+		.filter(name => name.length > 0);
+	if (names.length === 0) return null;
+	const flag = mode === 'include' ? 1 : 0;
+	return Object.fromEntries(names.map(name => [name, flag]));
+}
+
+function readProjection(raw: string | undefined): { fields: string; mode: ProjectionMode } {
+	const empty = { fields: '', mode: 'include' as ProjectionMode };
+	if (!raw) return empty;
+	try {
+		const parsed = JSON.parse(raw) as Record<string, unknown>;
+		const entries = Object.entries(parsed);
+		if (entries.length === 0) return empty;
+		const flags = new Set(entries.map(([, value]) => value));
+		if (flags.size !== 1) return empty;
+		const [flag] = flags;
+		if (flag !== 0 && flag !== 1) return empty;
+		return {
+			fields: entries.map(([name]) => name).join(', '),
+			mode: flag === 1 ? 'include' : 'exclude',
+		};
+	} catch {
+		return empty;
+	}
+}
 
 const OBJECT_ID_PATTERN = /^[0-9a-fA-F]{24}$/;
 const INTEGER_PATTERN = /^-?\d+$/;
@@ -147,10 +180,12 @@ export function QueryPanel({
 	defaultMode = 'find',
 	defaultFilter,
 	defaultSort,
+	defaultProjection,
 	defaultPipeline,
 }: QueryPanelProps) {
 	const router = useRouter();
 	const sortFieldId = useId();
+	const projectionFieldId = useId();
 	const panelRef = useRef<HTMLDivElement>(null);
 	const [mode, setMode] = useState<QueryMode>(defaultMode);
 
@@ -171,6 +206,10 @@ export function QueryPanel({
 	}, [defaultSort]);
 	const [sortField, setSortField] = useState(initialSort.field);
 	const [sortDirection, setSortDirection] = useState(initialSort.direction);
+
+	const initialProjection = useMemo(() => readProjection(defaultProjection), [defaultProjection]);
+	const [projectionFields, setProjectionFields] = useState(initialProjection.fields);
+	const [projectionMode, setProjectionMode] = useState<ProjectionMode>(initialProjection.mode);
 
 	const [pipelineJson, setPipelineJson] = useState(defaultPipeline || PIPELINE_PLACEHOLDER);
 	const [pipelineError, setPipelineError] = useState<string | null>(null);
@@ -219,6 +258,9 @@ export function QueryPanel({
 			params.set('sort', JSON.stringify({ [sortField.trim()]: Number(sortDirection) }));
 		}
 
+		const projection = buildProjection(projectionFields, projectionMode);
+		if (projection) params.set('projection', JSON.stringify(projection));
+
 		pushQuery(params);
 	};
 
@@ -266,6 +308,8 @@ export function QueryPanel({
 		setFilterJson('{\n  \n}');
 		setSortField('');
 		setSortDirection('1');
+		setProjectionFields('');
+		setProjectionMode('include');
 		setFilterError(null);
 		router.push(window.location.pathname);
 	};
@@ -453,6 +497,32 @@ export function QueryPanel({
 								<SelectItem value="-1">Descending</SelectItem>
 							</SelectContent>
 						</Select>
+					</div>
+
+					<div className="flex flex-wrap items-center gap-2">
+						<label htmlFor={projectionFieldId} className="text-sm text-muted-foreground">
+							Fields
+						</label>
+						<Select
+							value={projectionMode}
+							onValueChange={value => setProjectionMode(value as ProjectionMode)}
+						>
+							<SelectTrigger className="w-32" aria-label="Fields mode">
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value="include">Only show</SelectItem>
+								<SelectItem value="exclude">Hide</SelectItem>
+							</SelectContent>
+						</Select>
+						<Input
+							id={projectionFieldId}
+							placeholder="name, address.city (all fields when empty)"
+							value={projectionFields}
+							onChange={e => setProjectionFields(e.target.value)}
+							onKeyDown={runOnEnter}
+							className="min-w-0 flex-1"
+						/>
 						<ShortcutTooltip id="run-query">
 							<Button onClick={runFind} className="ml-auto">
 								<PlayIcon size={14} />

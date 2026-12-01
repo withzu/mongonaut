@@ -42,6 +42,7 @@ export function DocumentView({
 	database,
 	collection,
 	isReadonly,
+	isPartial = false,
 }: {
 	data: string;
 	documentIdJson: string | null;
@@ -49,6 +50,7 @@ export function DocumentView({
 	database: string;
 	collection: string;
 	isReadonly: boolean;
+	isPartial?: boolean;
 }) {
 	const [isDeleting, setIsDeleting] = useState(false);
 	const [showDeleteDialog, setShowDeleteDialog] = useState(false);
@@ -58,10 +60,11 @@ export function DocumentView({
 
 	const document = useMemo<JsonDocument>(() => JSON.parse(data), [data]);
 
-	const isEditable = !isReadonly && documentIdJson !== null;
+	const canDelete = !isReadonly && documentIdJson !== null;
+	const isEditable = canDelete && !isPartial;
 
 	const handleDelete = async () => {
-		if (!documentIdJson || !isEditable) return;
+		if (!documentIdJson || !canDelete) return;
 
 		setIsDeleting(true);
 		try {
@@ -116,7 +119,7 @@ export function DocumentView({
 			if (!isSelected()) return false;
 			setShowDeleteDialog(true);
 		},
-		isEditable,
+		canDelete,
 	);
 
 	return (
@@ -126,21 +129,28 @@ export function DocumentView({
 			tabIndex={-1}
 			className="focus:border-ring focus-row w-full scroll-my-2 overflow-hidden rounded-lg border focus-visible:outline-offset-[-1px] [content-visibility:auto] [contain-intrinsic-size:auto_320px]"
 		>
-			{isEditable && (
+			{canDelete && (
 				<div className="flex items-center justify-end bg-chrome gap-1 border-b px-2 py-1">
-					<ShortcutTooltip id="edit-document" label="Edit the selected document">
-						<Button
-							variant="ghost"
-							size="sm"
-							onClick={() => setShowEditor(true)}
-							onPointerEnter={preloadJsonEditor}
-							onFocus={preloadJsonEditor}
-							className="text-muted-foreground hover:text-foreground"
-						>
-							<PencilIcon size={14} />
-							Edit
-						</Button>
-					</ShortcutTooltip>
+					{isPartial && (
+						<span className="mr-auto text-xs text-muted-foreground">
+							Only the selected fields are shown, so this document cannot be edited here
+						</span>
+					)}
+					{isEditable && (
+						<ShortcutTooltip id="edit-document" label="Edit the selected document">
+							<Button
+								variant="ghost"
+								size="sm"
+								onClick={() => setShowEditor(true)}
+								onPointerEnter={preloadJsonEditor}
+								onFocus={preloadJsonEditor}
+								className="text-muted-foreground hover:text-foreground"
+							>
+								<PencilIcon size={14} />
+								Edit
+							</Button>
+						</ShortcutTooltip>
+					)}
 					<Button
 						variant="ghost"
 						size="sm"

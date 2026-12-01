@@ -35,6 +35,7 @@ type Props = {
 		mode?: string;
 		filter?: string;
 		sort?: string;
+		projection?: string;
 		pipeline?: string;
 		page?: string;
 		pageSize?: string;
@@ -61,7 +62,7 @@ const CollectionDetailPage: FC<Props> = async ({ params, searchParams }) => {
 	const mode =
 		query?.mode === 'aggregate' && query?.pipeline
 			? 'aggregate'
-			: query?.mode === 'find' || query?.filter || query?.sort
+			: query?.mode === 'find' || query?.filter || query?.sort || query?.projection
 				? 'find'
 				: 'browse';
 
@@ -71,11 +72,13 @@ const CollectionDetailPage: FC<Props> = async ({ params, searchParams }) => {
 		mode,
 		filter: query?.filter,
 		sort: query?.sort,
+		projection: query?.projection,
 		pipeline: query?.pipeline,
 		page: query?.page,
 		pageSize: query?.pageSize,
 	});
 
+	const isProjected = mode === 'find' && !!query?.projection;
 	const content: DocumentPage | null = result.success ? result.data : null;
 	const queryError = result.success ? undefined : result.error;
 
@@ -143,6 +146,7 @@ const CollectionDetailPage: FC<Props> = async ({ params, searchParams }) => {
 					defaultMode={mode === 'aggregate' ? 'aggregate' : 'find'}
 					defaultFilter={query?.filter}
 					defaultSort={query?.sort}
+					defaultProjection={query?.projection}
 					defaultPipeline={query?.pipeline}
 				/>
 
@@ -163,6 +167,7 @@ const CollectionDetailPage: FC<Props> = async ({ params, searchParams }) => {
 							database={database}
 							collection={collection}
 							isReadonly={isReadonly}
+							isPartial={isProjected}
 						/>
 					))
 				) : (

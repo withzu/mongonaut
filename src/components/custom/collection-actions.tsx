@@ -110,6 +110,7 @@ function useCollectionActions({
 						mode: searchParams.get('mode') as DocumentQuery['mode'],
 						filter: searchParams.get('filter') ?? undefined,
 						sort: searchParams.get('sort') ?? undefined,
+						projection: searchParams.get('projection') ?? undefined,
 						pipeline: searchParams.get('pipeline') ?? undefined,
 					}
 				: {};
@@ -237,7 +238,10 @@ function useCollectionActions({
 	}
 	const hasActiveQuery =
 		isOnThisCollection &&
-		(!!searchParams.get('filter') || !!searchParams.get('sort') || !!searchParams.get('pipeline'));
+		(!!searchParams.get('filter') ||
+			!!searchParams.get('sort') ||
+			!!searchParams.get('projection') ||
+			!!searchParams.get('pipeline'));
 
 	actions.push(
 		{
