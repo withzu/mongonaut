@@ -204,3 +204,8 @@
 	--jer-highlight-color: var(--mgn-code-selection);
 	--jer-icon-copy-color: var(--mgn-text-secondary);
 }
+
+html body[data-scroll-locked] {
+	padding-right: 0 !important;
+	margin-right: 0 !important;
+}
