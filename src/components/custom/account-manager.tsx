@@ -318,7 +318,7 @@ function AccountFormDialog({
 						<Labeled label="Password">
 							<Input
 								type="password"
-								autoComplete="new-password"
+								autoComplete="off"
 								value={password}
 								onChange={e => setPassword(e.target.value)}
 								placeholder="At least 8 characters"

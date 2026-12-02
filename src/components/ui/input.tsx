@@ -2,7 +2,18 @@ import * as React from 'react';
 
 import { cn } from '@/lib/utils';
 
-function Input({ className, type, ...props }: React.ComponentProps<'input'>) {
+export const passwordManagerIgnoreProps = {
+	'autoComplete': 'off',
+	'data-1p-ignore': true,
+	'data-lpignore': 'true',
+	'data-bwignore': 'true',
+	'data-form-type': 'other',
+} as const;
+
+function Input({ className, type, autoComplete, ...props }: React.ComponentProps<'input'>) {
+	const autofill =
+		autoComplete && autoComplete !== 'off' ? { autoComplete } : passwordManagerIgnoreProps;
+
 	return (
 		<input
 			type={type}
@@ -12,6 +23,7 @@ function Input({ className, type, ...props }: React.ComponentProps<'input'>) {
 				'disabled:border-field-disabled-border disabled:bg-field-disabled disabled:text-disabled-foreground disabled:pointer-events-none',
 				className,
 			)}
+			{...autofill}
 			{...props}
 		/>
 	);

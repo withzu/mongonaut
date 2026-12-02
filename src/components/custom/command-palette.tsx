@@ -14,6 +14,7 @@ import {
 	SunMoonIcon,
 	TableIcon,
 } from 'lucide-react';
+import { passwordManagerIgnoreProps } from '@/components/ui/input';
 import { Kbd, ShortcutKeys } from '@/components/ui/kbd';
 import { listCollections, useRecentCollections } from '@/hooks/use-recent-collections';
 import { useIsMac } from '@/hooks/use-shortcut';
@@ -217,7 +218,7 @@ function PaletteBody({
 					aria-controls={listId}
 					aria-activedescendant={items.length > 0 ? `${listId}-${active}` : undefined}
 					aria-label="Go to a collection or action"
-					autoComplete="off"
+					{...passwordManagerIgnoreProps}
 					spellCheck={false}
 					placeholder="Go to a collection or action..."
 					value={query}
