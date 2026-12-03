@@ -106,8 +106,10 @@ function getOidcGrants(ctx: AccessContext, cfg = getAuthConfig()): Grant[] {
 	const groups = ctx.oidcGroups || [];
 	const grants: Grant[] = [];
 	for (const g of groups) {
-		const groupGrants = cfg.oidc.groupGrants[g];
-		if (groupGrants) grants.push(...groupGrants);
+		if (Object.prototype.hasOwnProperty.call(cfg.oidc.groupGrants, g)) {
+			const groupGrants = cfg.oidc.groupGrants[g];
+			if (groupGrants) grants.push(...groupGrants);
+		}
 	}
 	return grants;
 }

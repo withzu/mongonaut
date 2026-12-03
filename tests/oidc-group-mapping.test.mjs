@@ -41,6 +41,71 @@ test('OIDC group mapping configuration', async () => {
 	}
 });
 
+test('OIDC group mapping rejects invalid or malformed configurations', async () => {
+	const { resetAuthConfigCache, getAuthConfig } = await import('@/lib/auth/config');
+	const originalEnv = { ...process.env };
+	try {
+		process.env.MONGONAUT_AUTH_MODE = 'OIDC';
+		process.env.MONGONAUT_AUTH_SECRET = 'a'.repeat(32);
+		process.env.MONGONAUT_OIDC_ISSUER = 'https://auth.example.com';
+		process.env.MONGONAUT_OIDC_CLIENT_ID = 'test-client';
+		process.env.MONGONAUT_OIDC_CLIENT_SECRET = 'test-secret';
+
+		// 1. Invalid JSON
+		resetAuthConfigCache();
+		process.env.MONGONAUT_OIDC_GROUP_GRANTS = '{invalid_json}';
+		assert.throws(() => getAuthConfig(), /Unexpected token|JSON/);
+
+		// 2. Non-object value (e.g. array)
+		resetAuthConfigCache();
+		process.env.MONGONAUT_OIDC_GROUP_GRANTS = JSON.stringify(['not', 'an', 'object']);
+		assert.throws(() => getAuthConfig(), /must be a JSON object/);
+
+		// 3. Grants value is not an array
+		resetAuthConfigCache();
+		process.env.MONGONAUT_OIDC_GROUP_GRANTS = JSON.stringify({
+			devs: 'not an array',
+		});
+		assert.throws(() => getAuthConfig(), /must be an array/);
+	} finally {
+		process.env = originalEnv;
+		resetAuthConfigCache();
+	}
+});
+
+test('OIDC group mapping handles prototype pollution safely', async () => {
+	const { resetAuthConfigCache, getAuthConfig } = await import('@/lib/auth/config');
+	const originalEnv = { ...process.env };
+	try {
+		resetAuthConfigCache();
+		process.env.MONGONAUT_AUTH_MODE = 'OIDC';
+		process.env.MONGONAUT_AUTH_SECRET = 'a'.repeat(32);
+		process.env.MONGONAUT_OIDC_ISSUER = 'https://auth.example.com';
+		process.env.MONGONAUT_OIDC_CLIENT_ID = 'test-client';
+		process.env.MONGONAUT_OIDC_CLIENT_SECRET = 'test-secret';
+		process.env.MONGONAUT_OIDC_GROUP_GRANTS = '{"__proto__": [{"database": "test", "access": "read"}]}';
+
+		const cfg = getAuthConfig();
+		assert.ok(cfg.oidc);
+		// Should not pollute prototype
+		assert.equal(Object.prototype.hasOwnProperty.call(Object.prototype, 'database'), false);
+		// Should be prototype-free and not crash on toString
+		const serverMod = await import('@/lib/auth/server?' + Date.now());
+		const ctx = {
+			mode: 'OIDC',
+			authenticated: true,
+			account: null,
+			oidcGroups: ['toString', 'valueOf'],
+		};
+		assert.doesNotThrow(() => {
+			serverMod.accessAllowed(ctx, { database: 'test', collection: 'users', write: false });
+		});
+	} finally {
+		process.env = originalEnv;
+		resetAuthConfigCache();
+	}
+});
+
 test('OIDC session token persists groups claim', async () => {
 	const secret = 'b'.repeat(32);
 	const sessionMod = await import('@/lib/auth/session');

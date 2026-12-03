@@ -56,24 +56,31 @@ function parseGrantArray(grants: unknown): Grant[] {
 }
 
 function parseGroupGrants(raw: string): Record<string, Grant[]> {
-	if (!raw) return {};
+	if (!raw) return Object.create(null);
 	try {
 		const parsed = JSON.parse(raw);
 		if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-			console.warn(
+			console.error(
 				'[auth] MONGONAUT_OIDC_GROUP_GRANTS must be a JSON object mapping group names to grant arrays',
 			);
-			return {};
+			throw new Error('Invalid MONGONAUT_OIDC_GROUP_GRANTS: must be a JSON object');
 		}
-		const result: Record<string, Grant[]> = {};
+		const result: Record<string, Grant[]> = Object.create(null);
 		for (const [group, grants] of Object.entries(parsed)) {
-			if (!Array.isArray(grants)) continue;
+			if (!Array.isArray(grants)) {
+				console.error(
+					`[auth] MONGONAUT_OIDC_GROUP_GRANTS: grants for group "${group}" must be an array`,
+				);
+				throw new Error(
+					`Invalid MONGONAUT_OIDC_GROUP_GRANTS: grants for group "${group}" must be an array`,
+				);
+			}
 			result[group] = parseGrantArray(grants);
 		}
 		return result;
 	} catch (err) {
 		console.error('[auth] Failed to parse MONGONAUT_OIDC_GROUP_GRANTS:', err);
-		return {};
+		throw err;
 	}
 }
 

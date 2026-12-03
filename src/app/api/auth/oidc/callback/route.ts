@@ -92,11 +92,24 @@ export async function GET(req: NextRequest) {
 
 	const subject = claims.sub;
 	const rawGroups = claims[cfg.oidc.groupClaim];
-	const groups: string[] = Array.isArray(rawGroups)
+	const allGroups: string[] = Array.isArray(rawGroups)
 		? rawGroups.map(g => (typeof g === 'string' ? g.trim() : '')).filter(Boolean)
 		: typeof rawGroups === 'string' && rawGroups.trim().length > 0
 			? [rawGroups.trim()]
 			: [];
+
+	// To avoid exceeding cookie limits, only persist groups that are explicitly mapped
+	let groups: string[] = [];
+	const hasMapping =
+		(cfg.oidc.adminGroups.length || 0) > 0 || Object.keys(cfg.oidc.groupGrants).length > 0;
+
+	if (hasMapping) {
+		groups = allGroups.filter(
+			g =>
+				cfg.oidc!.adminGroups.includes(g) ||
+				Object.prototype.hasOwnProperty.call(cfg.oidc!.groupGrants, g),
+		);
+	}
 
 	const { token } = await createSessionToken(cfg, 'OIDC', subject, cfg.sessionTtlSeconds, {
 		email: claims.email,
