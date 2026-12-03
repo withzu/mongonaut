@@ -36,6 +36,7 @@
 		"lint": "oxlint --deny-warnings",
 		"lint:fix": "oxlint --fix",
 		"recovery": "node scripts/recovery.mjs",
+		"test": "node --test --import ./tests/register.mjs \"tests/**/*.test.mjs\"",
 		"test:format": "prettier --check \"**/*.{js,jsx,ts,tsx,json,css,scss}\"",
 		"format": "prettier --write \"**/*.{js,jsx,ts,tsx,json,css,scss}\"",
 		"typecheck": "tsc --noEmit"

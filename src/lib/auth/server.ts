@@ -35,6 +35,7 @@ export interface AccessContext {
 	mode: AuthMode;
 	authenticated: boolean;
 	account: AccountDoc | null;
+	oidcGroups?: string[];
 }
 
 export type GuardFailure = { allowed: false; error: string };
@@ -76,6 +77,9 @@ export async function getAccessContext(): Promise<AccessContext> {
 		const account = await loadValidAccount(session);
 		return { mode: 'ACCOUNT', authenticated: !!account, account };
 	}
+	if (cfg.mode === 'OIDC') {
+		return { mode: 'OIDC', authenticated: true, account: null, oidcGroups: session.groups };
+	}
 	return { mode: cfg.mode, authenticated: true, account: null };
 }
 
@@ -90,6 +94,28 @@ export function describeActor(ctx: AccessContext): string {
 		default:
 			return 'auth-disabled';
 	}
+}
+
+function hasOidcGroupMapping(cfg = getAuthConfig()): boolean {
+	if (!cfg.oidc) return false;
+	return cfg.oidc.adminGroups.length > 0 || Object.keys(cfg.oidc.groupGrants).length > 0;
+}
+
+function getOidcGrants(ctx: AccessContext, cfg = getAuthConfig()): Grant[] {
+	if (!cfg.oidc) return [];
+	const groups = ctx.oidcGroups || [];
+	const grants: Grant[] = [];
+	for (const g of groups) {
+		const groupGrants = cfg.oidc.groupGrants[g];
+		if (groupGrants) grants.push(...groupGrants);
+	}
+	return grants;
+}
+
+function isOidcAdmin(ctx: AccessContext, cfg = getAuthConfig()): boolean {
+	if (!cfg.oidc) return false;
+	const groups = ctx.oidcGroups || [];
+	return groups.some(g => cfg.oidc!.adminGroups.includes(g));
 }
 
 function grantAllows(
@@ -129,8 +155,15 @@ export function accessAllowed(ctx: AccessContext, req: AccessRequest): boolean {
 		case 'NONE':
 			return true;
 		case 'STATIC_PASSWORD':
-		case 'OIDC':
 			return ctx.authenticated;
+		case 'OIDC': {
+			if (!ctx.authenticated) return false;
+			const cfg = getAuthConfig();
+			if (!hasOidcGroupMapping(cfg)) return true;
+			if (isOidcAdmin(ctx, cfg)) return true;
+			if (req.database === undefined) return true;
+			return grantAllows(getOidcGrants(ctx, cfg), req.database, req.collection, !!req.write);
+		}
 		case 'ACCOUNT': {
 			if (!ctx.account) return false;
 			if (ctx.account.isAdmin) return true;
@@ -162,6 +195,12 @@ export function canAdministerInstance(ctx: AccessContext): boolean {
 			return true;
 		case 'ACCOUNT':
 			return !!ctx.account?.isAdmin;
+		case 'OIDC': {
+			if (!ctx.authenticated) return false;
+			const cfg = getAuthConfig();
+			if (!hasOidcGroupMapping(cfg)) return true;
+			return isOidcAdmin(ctx, cfg);
+		}
 		default:
 			return ctx.authenticated;
 	}
@@ -178,6 +217,12 @@ export async function requireAnyAccess(): Promise<GuardResult> {
 	if (!accessAllowed(ctx, {})) return { allowed: false, error: DENIED_MESSAGE };
 	if (ctx.mode === 'ACCOUNT' && ctx.account && !ctx.account.isAdmin) {
 		if (ctx.account.grants.length === 0) return { allowed: false, error: DENIED_MESSAGE };
+	}
+	if (ctx.mode === 'OIDC') {
+		const cfg = getAuthConfig();
+		if (hasOidcGroupMapping(cfg) && !isOidcAdmin(ctx, cfg)) {
+			if (getOidcGrants(ctx, cfg).length === 0) return { allowed: false, error: DENIED_MESSAGE };
+		}
 	}
 	return { allowed: true, ctx };
 }

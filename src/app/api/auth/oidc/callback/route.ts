@@ -91,9 +91,17 @@ export async function GET(req: NextRequest) {
 	}
 
 	const subject = claims.sub;
+	const rawGroups = claims[cfg.oidc.groupClaim];
+	const groups: string[] = Array.isArray(rawGroups)
+		? rawGroups.map(g => (typeof g === 'string' ? g.trim() : '')).filter(Boolean)
+		: typeof rawGroups === 'string' && rawGroups.trim().length > 0
+			? [rawGroups.trim()]
+			: [];
+
 	const { token } = await createSessionToken(cfg, 'OIDC', subject, cfg.sessionTtlSeconds, {
 		email: claims.email,
 		name: claims.name || claims.preferred_username,
+		groups,
 	});
 
 	audit({

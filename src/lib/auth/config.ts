@@ -1,5 +1,6 @@
 import { env, envInt } from '@/lib/env';
 import { MIN_AUTH_SECRET_LENGTH } from '@/lib/auth/policy';
+import type { Grant } from '@/lib/auth/accounts';
 
 export type AuthMode = 'NONE' | 'STATIC_PASSWORD' | 'OIDC' | 'ACCOUNT';
 
@@ -10,6 +11,9 @@ export interface OidcConfig {
 	scopes: string;
 	allowedEmails: string[] | null;
 	redirectUrl: string | null;
+	groupClaim: string;
+	adminGroups: string[];
+	groupGrants: Record<string, Grant[]>;
 }
 
 export interface AuthConfig {
@@ -36,6 +40,43 @@ function readMode(): AuthMode {
 	return 'ACCOUNT';
 }
 
+function parseGrantArray(grants: unknown): Grant[] {
+	if (!Array.isArray(grants)) return [];
+	const validGrants: Grant[] = [];
+	for (const rawGrant of grants) {
+		if (!rawGrant || typeof rawGrant !== 'object') continue;
+		const g = rawGrant as Record<string, unknown>;
+		const database = typeof g.database === 'string' ? g.database.trim() : '';
+		const collection = typeof g.collection === 'string' ? g.collection.trim() : '';
+		const access = g.access === 'readWrite' ? 'readWrite' : 'read';
+		if (!database) continue;
+		validGrants.push({ database, collection: collection || '*', access });
+	}
+	return validGrants;
+}
+
+function parseGroupGrants(raw: string): Record<string, Grant[]> {
+	if (!raw) return {};
+	try {
+		const parsed = JSON.parse(raw);
+		if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+			console.warn(
+				'[auth] MONGONAUT_OIDC_GROUP_GRANTS must be a JSON object mapping group names to grant arrays',
+			);
+			return {};
+		}
+		const result: Record<string, Grant[]> = {};
+		for (const [group, grants] of Object.entries(parsed)) {
+			if (!Array.isArray(grants)) continue;
+			result[group] = parseGrantArray(grants);
+		}
+		return result;
+	} catch (err) {
+		console.error('[auth] Failed to parse MONGONAUT_OIDC_GROUP_GRANTS:', err);
+		return {};
+	}
+}
+
 function readOidc(): OidcConfig | null {
 	const issuer = env('MONGONAUT_OIDC_ISSUER', '').trim().replace(/\/$/, '');
 	const clientId = env('MONGONAUT_OIDC_CLIENT_ID', '').trim();
@@ -52,10 +93,34 @@ function readOidc(): OidcConfig | null {
 				.filter(Boolean)
 		: null;
 	const redirectUrl = env('MONGONAUT_OIDC_REDIRECT_URL', '').trim() || null;
-	return { issuer, clientId, clientSecret, scopes, allowedEmails, redirectUrl };
+	const groupClaim = env('MONGONAUT_OIDC_GROUP_CLAIM', 'groups').trim() || 'groups';
+	const adminRaw = env('MONGONAUT_OIDC_ADMIN_GROUPS', '').trim();
+	const adminGroups = adminRaw
+		? adminRaw
+				.split(',')
+				.map(g => g.trim())
+				.filter(Boolean)
+		: [];
+	const grantsRaw = env('MONGONAUT_OIDC_GROUP_GRANTS', '').trim();
+	const groupGrants = parseGroupGrants(grantsRaw);
+	return {
+		issuer,
+		clientId,
+		clientSecret,
+		scopes,
+		allowedEmails,
+		redirectUrl,
+		groupClaim,
+		adminGroups,
+		groupGrants,
+	};
 }
 
 let cached: AuthConfig | null = null;
+
+export function resetAuthConfigCache(): void {
+	cached = null;
+}
 
 export function getAuthConfig(): AuthConfig {
 	if (cached) return cached;

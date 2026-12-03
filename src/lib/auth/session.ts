@@ -15,6 +15,7 @@ export interface SessionPayload {
 	exp: number;
 	email?: string;
 	name?: string;
+	groups?: string[];
 	ver?: number;
 	recovery?: boolean;
 	bind?: string;
@@ -104,7 +105,7 @@ export async function createSessionToken(
 	mode: AuthMode,
 	subject: string,
 	ttlSeconds: number,
-	extra?: { email?: string; name?: string; ver?: number; recovery?: boolean },
+	extra?: { email?: string; name?: string; groups?: string[]; ver?: number; recovery?: boolean },
 ): Promise<{ token: string; payload: SessionPayload }> {
 	if (!cfg.secret) throw new Error('MONGONAUT_AUTH_SECRET is not configured');
 	const bind = await sessionBinding(cfg, mode);
@@ -117,6 +118,7 @@ export async function createSessionToken(
 		exp: now + ttlSeconds,
 		...(extra?.email ? { email: extra.email } : {}),
 		...(extra?.name ? { name: extra.name } : {}),
+		...(extra?.groups ? { groups: extra.groups } : {}),
 		...(typeof extra?.ver === 'number' ? { ver: extra.ver } : {}),
 		...(extra?.recovery ? { recovery: true } : {}),
 		...(bind ? { bind } : {}),

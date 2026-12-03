@@ -63,6 +63,7 @@ Mongonaut is built with Next.js, React, TypeScript, and the official MongoDB Nod
 * Use a shared static password for simple internal deployments
 * Connect an OpenID Connect identity provider
 * Restrict OIDC access with an email allowlist
+* Map OIDC groups to administrator access and fine-grained database grants
 * Configure session lifetime and login protection
 * Recover administrator access with a temporary password
 * Audit every data and account change to the container log
@@ -288,6 +289,27 @@ When the allowlist is set, the ID token must contain `email_verified: true` for 
 
 Leave the allowlist empty to permit every identity successfully authenticated by the configured provider.
 
+#### Role and Group Mapping
+
+By default, any user authenticated via OIDC is granted full administrative access. You can configure group-based authorization mapping using the user's OIDC token claims:
+
+```dotenv
+# Name of the claim in the ID token containing the user's groups (defaults to "groups")
+MONGONAUT_OIDC_GROUP_CLAIM=groups
+
+# Comma-separated list of OIDC groups that receive instance administrator access
+MONGONAUT_OIDC_ADMIN_GROUPS=admins,devops
+
+# JSON mapping of OIDC groups to specific database and collection grants
+MONGONAUT_OIDC_GROUP_GRANTS={"developers":[{"database":"app","collection":"*","access":"readWrite"}],"analysts":[{"database":"analytics","collection":"reports","access":"read"}]}
+```
+
+When either `MONGONAUT_OIDC_ADMIN_GROUPS` or `MONGONAUT_OIDC_GROUP_GRANTS` is configured:
+* Users belonging to an admin group receive full instance administrator access.
+* Users belonging to a grant group receive access only to the specified databases and collections (`read` or `readWrite`). Permissions from multiple group memberships are combined.
+* Users without any matching groups or grants are denied access.
+* If neither variable is configured, all authenticated OIDC users retain full access (default backwards-compatible behavior).
+
 ### Disabling Authentication
 
 ```dotenv
@@ -389,6 +411,9 @@ limit.
 | `MONGONAUT_OIDC_SCOPES` | Space separated OIDC scopes | `openid profile email` |
 | `MONGONAUT_OIDC_REDIRECT_URL` | Explicit OIDC callback URL | Derived from `MONGONAUT_EXTERNAL_URL` or the incoming request |
 | `MONGONAUT_OIDC_ALLOWED_EMAILS` | Optional comma separated email allowlist | All authenticated identities |
+| `MONGONAUT_OIDC_GROUP_CLAIM` | ID token claim name containing user group memberships | `groups` |
+| `MONGONAUT_OIDC_ADMIN_GROUPS` | Optional comma separated list of groups granted instance administrator access | None |
+| `MONGONAUT_OIDC_GROUP_GRANTS` | Optional JSON object mapping group names to database/collection grants | None |
 
 ### Account Mode
 

@@ -51,7 +51,7 @@ Access control, read-only mode and identity provider support are real capabiliti
 - Global read-only mode that disables every write path in the product.
 - Four authentication modes: built-in accounts, one shared static password, OpenID Connect, and none.
 - Per account grants at database and collection level with `read` or `readWrite` access, plus wildcard collection grants, an admin flag and an account disabled flag.
-- Administrator account management inside the product, OIDC email allowlist, configurable session lifetime, per IP and instance-wide login attempt limits with lockout.
+- Administrator account management inside the product, OIDC email allowlist and group-based authorization mapping, configurable session lifetime, per IP and instance-wide login attempt limits with lockout.
 - Light and dark theme, both shipped.
 
 **Technical constraints**
