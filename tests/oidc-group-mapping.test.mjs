@@ -74,6 +74,27 @@ test('OIDC group mapping rejects invalid or malformed configurations', async () 
 			devs: [{ database: 'analytics', collection: ['reports'], access: 'readWrite' }],
 		});
 		assert.throws(() => getAuthConfig(), /collection must be a string/);
+
+		// 5. Non-object grant entry is rejected
+		resetAuthConfigCache();
+		process.env.MONGONAUT_OIDC_GROUP_GRANTS = JSON.stringify({
+			devs: ['not-an-object'],
+		});
+		assert.throws(() => getAuthConfig(), /each grant entry must be an object/);
+
+		// 6. Missing or empty database is rejected
+		resetAuthConfigCache();
+		process.env.MONGONAUT_OIDC_GROUP_GRANTS = JSON.stringify({
+			devs: [{ collection: 'reports', access: 'read' }],
+		});
+		assert.throws(() => getAuthConfig(), /database must be a non-empty string/);
+
+		// 7. Invalid access level is rejected
+		resetAuthConfigCache();
+		process.env.MONGONAUT_OIDC_GROUP_GRANTS = JSON.stringify({
+			devs: [{ database: 'analytics', access: 'superAdmin' }],
+		});
+		assert.throws(() => getAuthConfig(), /access must be "read" or "readWrite"/);
 	} finally {
 		process.env = originalEnv;
 		resetAuthConfigCache();
@@ -96,11 +117,20 @@ test('OIDC rejects sessions when OIDC configuration is missing', async () => {
 		const { token } = await sessionMod.createSessionToken(validCfg, 'OIDC', 'user-1', 3600);
 		globalThis.__testCookieValue = token;
 
+		// Verify readSessionToken succeeds when config is present
+		const validSession = await sessionMod.readSessionToken(validCfg, token);
+		assert.ok(validSession);
+
 		// Now simulate restart with missing OIDC credentials
 		resetAuthConfigCache();
 		delete process.env.MONGONAUT_OIDC_ISSUER;
 		delete process.env.MONGONAUT_OIDC_CLIENT_ID;
 		delete process.env.MONGONAUT_OIDC_CLIENT_SECRET;
+
+		const strippedCfg = getAuthConfig();
+		// Both readSessionToken AND getAccessContext must reject the token
+		const unreadSession = await sessionMod.readSessionToken(strippedCfg, token);
+		assert.equal(unreadSession, null);
 
 		const serverMod = await import('@/lib/auth/server?' + Date.now());
 		const ctx = await serverMod.getAccessContext();

@@ -44,9 +44,16 @@ function parseGrantArray(grants: unknown): Grant[] {
 	if (!Array.isArray(grants)) return [];
 	const validGrants: Grant[] = [];
 	for (const rawGrant of grants) {
-		if (!rawGrant || typeof rawGrant !== 'object') continue;
+		if (!rawGrant || typeof rawGrant !== 'object' || Array.isArray(rawGrant)) {
+			console.error('[auth] MONGONAUT_OIDC_GROUP_GRANTS: each grant entry must be an object');
+			throw new Error('Invalid MONGONAUT_OIDC_GROUP_GRANTS: each grant entry must be an object');
+		}
 		const g = rawGrant as Record<string, unknown>;
-		const database = typeof g.database === 'string' ? g.database.trim() : '';
+
+		if (typeof g.database !== 'string' || !g.database.trim()) {
+			console.error('[auth] MONGONAUT_OIDC_GROUP_GRANTS: database must be a non-empty string');
+			throw new Error('Invalid MONGONAUT_OIDC_GROUP_GRANTS: database must be a non-empty string');
+		}
 
 		if (g.collection !== undefined && typeof g.collection !== 'string') {
 			console.error(`[auth] MONGONAUT_OIDC_GROUP_GRANTS: collection must be a string if specified`);
@@ -55,9 +62,18 @@ function parseGrantArray(grants: unknown): Grant[] {
 			);
 		}
 
+		if (g.access !== undefined && g.access !== 'read' && g.access !== 'readWrite') {
+			console.error(
+				'[auth] MONGONAUT_OIDC_GROUP_GRANTS: access must be "read" or "readWrite" if specified',
+			);
+			throw new Error(
+				'Invalid MONGONAUT_OIDC_GROUP_GRANTS: access must be "read" or "readWrite" if specified',
+			);
+		}
+
+		const database = g.database.trim();
 		const collection = typeof g.collection === 'string' ? g.collection.trim() : '';
 		const access = g.access === 'readWrite' ? 'readWrite' : 'read';
-		if (!database) continue;
 		validGrants.push({ database, collection: collection || '*', access });
 	}
 	return validGrants;

@@ -150,8 +150,12 @@ export async function readSessionToken(
 		if (typeof payload.bind !== 'string' || !timingSafeEqual(payload.bind, expectedBind)) {
 			return null;
 		}
+	} else if (typeof payload.bind === 'string') {
+		// Session was bound to a configuration that is no longer present
+		return null;
 	}
-	if (cfg.mode === 'OIDC' && !oidcEmailStillAllowed(cfg, payload.email)) return null;
+	if (cfg.mode === 'OIDC' && (!cfg.oidc || !oidcEmailStillAllowed(cfg, payload.email))) return null;
+	if (cfg.mode === 'STATIC_PASSWORD' && !cfg.staticPassword) return null;
 	return payload;
 }
 
