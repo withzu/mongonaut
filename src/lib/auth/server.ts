@@ -78,6 +78,9 @@ export async function getAccessContext(): Promise<AccessContext> {
 		return { mode: 'ACCOUNT', authenticated: !!account, account };
 	}
 	if (cfg.mode === 'OIDC') {
+		if (!cfg.oidc) {
+			return { mode: 'OIDC', authenticated: false, account: null };
+		}
 		return { mode: 'OIDC', authenticated: true, account: null, oidcGroups: session.groups };
 	}
 	return { mode: cfg.mode, authenticated: true, account: null };

@@ -47,6 +47,14 @@ function parseGrantArray(grants: unknown): Grant[] {
 		if (!rawGrant || typeof rawGrant !== 'object') continue;
 		const g = rawGrant as Record<string, unknown>;
 		const database = typeof g.database === 'string' ? g.database.trim() : '';
+
+		if (g.collection !== undefined && typeof g.collection !== 'string') {
+			console.error(`[auth] MONGONAUT_OIDC_GROUP_GRANTS: collection must be a string if specified`);
+			throw new Error(
+				'Invalid MONGONAUT_OIDC_GROUP_GRANTS: collection must be a string if specified',
+			);
+		}
+
 		const collection = typeof g.collection === 'string' ? g.collection.trim() : '';
 		const access = g.access === 'readWrite' ? 'readWrite' : 'read';
 		if (!database) continue;

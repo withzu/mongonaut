@@ -67,6 +67,82 @@ test('OIDC group mapping rejects invalid or malformed configurations', async () 
 			devs: 'not an array',
 		});
 		assert.throws(() => getAuthConfig(), /must be an array/);
+
+		// 4. Non-string collection type is rejected
+		resetAuthConfigCache();
+		process.env.MONGONAUT_OIDC_GROUP_GRANTS = JSON.stringify({
+			devs: [{ database: 'analytics', collection: ['reports'], access: 'readWrite' }],
+		});
+		assert.throws(() => getAuthConfig(), /collection must be a string/);
+	} finally {
+		process.env = originalEnv;
+		resetAuthConfigCache();
+	}
+});
+
+test('OIDC rejects sessions when OIDC configuration is missing', async () => {
+	const { resetAuthConfigCache, getAuthConfig } = await import('@/lib/auth/config');
+	const sessionMod = await import('@/lib/auth/session');
+	const originalEnv = { ...process.env };
+	try {
+		resetAuthConfigCache();
+		process.env.MONGONAUT_AUTH_MODE = 'OIDC';
+		process.env.MONGONAUT_AUTH_SECRET = 'a'.repeat(32);
+		process.env.MONGONAUT_OIDC_ISSUER = 'https://auth.example.com';
+		process.env.MONGONAUT_OIDC_CLIENT_ID = 'test-client';
+		process.env.MONGONAUT_OIDC_CLIENT_SECRET = 'test-secret';
+
+		const validCfg = getAuthConfig();
+		const { token } = await sessionMod.createSessionToken(validCfg, 'OIDC', 'user-1', 3600);
+		globalThis.__testCookieValue = token;
+
+		// Now simulate restart with missing OIDC credentials
+		resetAuthConfigCache();
+		delete process.env.MONGONAUT_OIDC_ISSUER;
+		delete process.env.MONGONAUT_OIDC_CLIENT_ID;
+		delete process.env.MONGONAUT_OIDC_CLIENT_SECRET;
+
+		const serverMod = await import('@/lib/auth/server?' + Date.now());
+		const ctx = await serverMod.getAccessContext();
+		assert.equal(ctx.authenticated, false);
+	} finally {
+		globalThis.__testCookieValue = undefined;
+		process.env = originalEnv;
+		resetAuthConfigCache();
+	}
+});
+
+test('OIDC session binding changes when MONGONAUT_OIDC_GROUP_CLAIM changes', async () => {
+	const { resetAuthConfigCache, getAuthConfig } = await import('@/lib/auth/config');
+	const sessionMod = await import('@/lib/auth/session');
+	const originalEnv = { ...process.env };
+	try {
+		resetAuthConfigCache();
+		process.env.MONGONAUT_AUTH_MODE = 'OIDC';
+		process.env.MONGONAUT_AUTH_SECRET = 'a'.repeat(32);
+		process.env.MONGONAUT_OIDC_ISSUER = 'https://auth.example.com';
+		process.env.MONGONAUT_OIDC_CLIENT_ID = 'test-client';
+		process.env.MONGONAUT_OIDC_CLIENT_SECRET = 'test-secret';
+		process.env.MONGONAUT_OIDC_ADMIN_GROUPS = 'admins';
+		process.env.MONGONAUT_OIDC_GROUP_CLAIM = 'groups';
+
+		const cfg1 = getAuthConfig();
+		const { token } = await sessionMod.createSessionToken(cfg1, 'OIDC', 'user-1', 3600, {
+			groups: ['admins'],
+		});
+
+		// Valid with cfg1
+		const payload1 = await sessionMod.readSessionToken(cfg1, token);
+		assert.ok(payload1);
+
+		// Now change the group claim to 'roles'
+		resetAuthConfigCache();
+		process.env.MONGONAUT_OIDC_GROUP_CLAIM = 'roles';
+		const cfg2 = getAuthConfig();
+
+		// Should reject the token because binding signature changed
+		const payload2 = await sessionMod.readSessionToken(cfg2, token);
+		assert.equal(payload2, null);
 	} finally {
 		process.env = originalEnv;
 		resetAuthConfigCache();

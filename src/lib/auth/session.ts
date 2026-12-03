@@ -89,7 +89,13 @@ async function sessionBinding(cfg: AuthConfig, mode: AuthMode): Promise<string |
 		return hmacSign(cfg.secret, `session-bind:static-password:${cfg.staticPassword}`);
 	}
 	if (mode === 'OIDC' && cfg.oidc) {
-		return hmacSign(cfg.secret, `session-bind:oidc:${cfg.oidc.issuer}\n${cfg.oidc.clientId}`);
+		let bindData = `session-bind:oidc:${cfg.oidc.issuer}\n${cfg.oidc.clientId}`;
+		const hasMapping =
+			cfg.oidc.adminGroups.length > 0 || Object.keys(cfg.oidc.groupGrants).length > 0;
+		if (hasMapping) {
+			bindData += `\n${cfg.oidc.groupClaim}`;
+		}
+		return hmacSign(cfg.secret, bindData);
 	}
 	return null;
 }
