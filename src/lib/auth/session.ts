@@ -15,6 +15,7 @@ export interface SessionPayload {
 	exp: number;
 	email?: string;
 	name?: string;
+	groups?: string[];
 	ver?: number;
 	recovery?: boolean;
 	bind?: string;
@@ -88,7 +89,13 @@ async function sessionBinding(cfg: AuthConfig, mode: AuthMode): Promise<string |
 		return hmacSign(cfg.secret, `session-bind:static-password:${cfg.staticPassword}`);
 	}
 	if (mode === 'OIDC' && cfg.oidc) {
-		return hmacSign(cfg.secret, `session-bind:oidc:${cfg.oidc.issuer}\n${cfg.oidc.clientId}`);
+		let bindData = `session-bind:oidc:${cfg.oidc.issuer}\n${cfg.oidc.clientId}`;
+		const hasMapping =
+			cfg.oidc.adminGroups.length > 0 || Object.keys(cfg.oidc.groupGrants).length > 0;
+		if (hasMapping) {
+			bindData += `\n${cfg.oidc.groupClaim}`;
+		}
+		return hmacSign(cfg.secret, bindData);
 	}
 	return null;
 }
@@ -104,7 +111,7 @@ export async function createSessionToken(
 	mode: AuthMode,
 	subject: string,
 	ttlSeconds: number,
-	extra?: { email?: string; name?: string; ver?: number; recovery?: boolean },
+	extra?: { email?: string; name?: string; groups?: string[]; ver?: number; recovery?: boolean },
 ): Promise<{ token: string; payload: SessionPayload }> {
 	if (!cfg.secret) throw new Error('MONGONAUT_AUTH_SECRET is not configured');
 	const bind = await sessionBinding(cfg, mode);
@@ -117,6 +124,7 @@ export async function createSessionToken(
 		exp: now + ttlSeconds,
 		...(extra?.email ? { email: extra.email } : {}),
 		...(extra?.name ? { name: extra.name } : {}),
+		...(extra?.groups ? { groups: extra.groups } : {}),
 		...(typeof extra?.ver === 'number' ? { ver: extra.ver } : {}),
 		...(extra?.recovery ? { recovery: true } : {}),
 		...(bind ? { bind } : {}),
@@ -142,8 +150,12 @@ export async function readSessionToken(
 		if (typeof payload.bind !== 'string' || !timingSafeEqual(payload.bind, expectedBind)) {
 			return null;
 		}
+	} else if (typeof payload.bind === 'string') {
+		// Session was bound to a configuration that is no longer present
+		return null;
 	}
-	if (cfg.mode === 'OIDC' && !oidcEmailStillAllowed(cfg, payload.email)) return null;
+	if (cfg.mode === 'OIDC' && (!cfg.oidc || !oidcEmailStillAllowed(cfg, payload.email))) return null;
+	if (cfg.mode === 'STATIC_PASSWORD' && !cfg.staticPassword) return null;
 	return payload;
 }
 
