@@ -7,7 +7,7 @@ import {
 	MongoServerError,
 	Sort,
 } from 'mongodb';
-import { CollectionStats, IndexSummary } from '@/lib/types/mongo';
+import { CollectionStats, IndexSummary, ServerInfo } from '@/lib/types/mongo';
 import { env, envInt } from '@/lib/env';
 import { MongoConnectionError } from '@/lib/errors/mongo';
 
@@ -163,10 +163,17 @@ export class MongoController {
 		}
 	}
 
-	public async getServerInfo(): Promise<ControllerResult<Document>> {
-		return this.run('Could not read server information', () =>
-			this.client.db().admin().serverInfo(),
-		);
+	public async getServerInfo(): Promise<ControllerResult<ServerInfo>> {
+		return this.run('Could not read server information', async () => {
+			const info = await this.client.db().admin().serverInfo();
+			const distmod = (info.buildEnvironment as Document | undefined)?.distmod;
+			const maxBsonObjectSize = Number(info.maxBsonObjectSize);
+			return {
+				version: typeof info.version === 'string' ? info.version : undefined,
+				distmod: typeof distmod === 'string' && distmod ? distmod : undefined,
+				maxBsonObjectSize: Number.isFinite(maxBsonObjectSize) ? maxBsonObjectSize : undefined,
+			};
+		});
 	}
 
 	public async listDatabases(): Promise<

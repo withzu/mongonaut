@@ -27,3 +27,9 @@ export interface IndexSummary {
 	ttlSeconds?: number;
 	size?: number;
 }
+
+export interface ServerInfo {
+	version?: string;
+	distmod?: string;
+	maxBsonObjectSize?: number;
+}

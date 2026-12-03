@@ -1,7 +1,6 @@
 'use client';
 
 import { createContext, ReactNode, useContext, useState, useTransition } from 'react';
-import { Document } from 'mongodb';
 import {
 	collectSidebarDatabaseInformation,
 	getServerInfo,
@@ -9,7 +8,7 @@ import {
 	listDatabases,
 } from '@/actions/databaseOperation';
 import { DatabaseContent } from '@/components/custom/database-content';
-import { Database } from '@/lib/types/mongo';
+import { Database, ServerInfo } from '@/lib/types/mongo';
 
 interface ViewerInfo {
 	isAccountAdmin: boolean;
@@ -20,7 +19,7 @@ interface ViewerInfo {
 export interface ShellData {
 	databases: Database[];
 	totalSize?: number;
-	serverInfo?: Document;
+	serverInfo?: ServerInfo;
 	viewer?: ViewerInfo;
 	error?: string;
 }
@@ -49,7 +48,7 @@ export function useDatabaseFetcher() {
 export function DatabaseFetcher({ initial, children }: DatabaseFetcherProps) {
 	const [databases, setDatabases] = useState<Database[]>(initial.databases);
 	const [totalSize, setTotalSize] = useState<number | undefined>(initial.totalSize);
-	const [serverInfo, setServerInfo] = useState<Document | undefined>(initial.serverInfo);
+	const [serverInfo, setServerInfo] = useState<ServerInfo | undefined>(initial.serverInfo);
 	const [viewer, setViewer] = useState<ViewerInfo | undefined>(initial.viewer);
 	const [error, setError] = useState<string | undefined>(initial.error);
 	const [isPending, startTransition] = useTransition();

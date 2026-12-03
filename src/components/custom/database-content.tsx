@@ -1,15 +1,14 @@
 import { ReactNode } from 'react';
-import type { Document } from 'mongodb';
 import { ConnectionError } from '@/components/error/connection-error';
 import { AppShortcuts } from '@/components/custom/app-shortcuts';
 import { AppSidebar } from '@/components/custom/app-sidebar';
 import { SidebarInset } from '@/components/ui/sidebar';
-import type { Database } from '@/lib/types/mongo';
+import type { Database, ServerInfo } from '@/lib/types/mongo';
 
 interface DatabaseContentProps {
 	databases: Database[];
 	totalSize?: number;
-	serverInfo?: Document;
+	serverInfo?: ServerInfo;
 	isAccountAdmin?: boolean;
 	canCreateDatabase?: boolean;
 	globalReadonly?: boolean;

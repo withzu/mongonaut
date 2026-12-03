@@ -4,7 +4,6 @@ import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { ChevronRightIcon, DatabaseIcon, PlusIcon, SearchIcon, TableIcon } from 'lucide-react';
-import type { Document } from 'mongodb';
 import {
 	Sidebar,
 	SidebarContent,
@@ -24,7 +23,7 @@ import {
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { ShortcutKeys } from '@/components/ui/kbd';
 import { Input } from '@/components/ui/input';
-import type { Database } from '@/lib/types/mongo';
+import type { Database, ServerInfo } from '@/lib/types/mongo';
 import {
 	Breadcrumb,
 	BreadcrumbItem,
@@ -115,7 +114,7 @@ function handleTreeKeys(event: KeyboardEvent<HTMLElement>): void {
 interface AppSidebarProps {
 	databases: Database[];
 	totalSize?: number;
-	serverInfo?: Document;
+	serverInfo?: ServerInfo;
 	isAccountAdmin?: boolean;
 	canCreateDatabase?: boolean;
 	globalReadonly?: boolean;
@@ -175,18 +174,17 @@ function MobileBreadcrumb() {
 	);
 }
 
-function ServerFacts({ serverInfo, totalSize }: { serverInfo: Document; totalSize?: number }) {
+function ServerFacts({ serverInfo, totalSize }: { serverInfo: ServerInfo; totalSize?: number }) {
 	const facts: { label: string; value: string }[] = [];
 
 	if (typeof totalSize === 'number') {
 		facts.push({ label: 'Used Space', value: formatBytes(totalSize) });
 	}
-	if (typeof serverInfo.version === 'string') {
+	if (serverInfo.version) {
 		facts.push({ label: 'Mongo Version', value: serverInfo.version });
 	}
-	const distmod = (serverInfo.buildEnvironment as Document | undefined)?.distmod;
-	if (typeof distmod === 'string' && distmod) {
-		facts.push({ label: 'Environment', value: distmod });
+	if (serverInfo.distmod) {
+		facts.push({ label: 'Environment', value: serverInfo.distmod });
 	}
 	if (typeof serverInfo.maxBsonObjectSize === 'number') {
 		facts.push({ label: 'Max. Bson Size', value: formatBytes(serverInfo.maxBsonObjectSize) });
