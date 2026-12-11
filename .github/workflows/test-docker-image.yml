@@ -16,6 +16,9 @@ jobs:
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
+        with:
+          # Fresh runner: tearing the builder down only costs time.
+          cleanup: false
 
       - name: Build the Docker image
         uses: docker/build-push-action@v7
