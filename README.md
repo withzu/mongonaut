@@ -258,6 +258,8 @@ Mongonaut exposes two unauthenticated endpoints for orchestrators. Both are excl
 
 The container health check uses `/api/ready`, so `docker ps` reports unhealthy while MongoDB is unreachable or `MONGONAUT_AUTH_SECRET` is missing.
 
+The response only says whether MongoDB is reachable. The reason for a failed connection is written to the container log, because it can contain internal host names.
+
 ```bash
 curl -s http://localhost:8081/api/ready
 ```

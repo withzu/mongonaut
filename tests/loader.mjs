@@ -13,6 +13,10 @@ export async function resolve(specifier, context, nextResolve) {
 		};
 	}
 
+	if (specifier === 'next/server') {
+		return nextResolve('next/server.js', context);
+	}
+
 	let cleanSpecifier = specifier;
 	let query = '';
 	const qIndex = specifier.indexOf('?');

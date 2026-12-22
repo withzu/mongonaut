@@ -16,7 +16,6 @@ export async function GET() {
 			status: ready ? 'ready' : 'unavailable',
 			version: getAppVersion(),
 			mongo: connection.success ? 'connected' : 'unreachable',
-			...(connection.success ? {} : { mongoError: connection.error }),
 			auth: { mode: auth.mode, enabled: auth.enabled, misconfigured: auth.misconfigured },
 		},
 		{ status: ready ? 200 : 503, headers: { 'Cache-Control': 'no-store' } },
