@@ -23,12 +23,13 @@ import {
 	isGlobalReadonly,
 	isHiddenDb,
 	isServerJsAllowed,
+	READONLY_MESSAGE,
 	requireAnyAccess,
 	requireInstanceAdmin,
 	serverJsMessage,
 } from '@/lib/auth/server';
 import { INTERNAL_DB } from '@/lib/auth/accounts';
-import { audit } from '@/lib/mongo/audit';
+import { audit, type AuditEvent } from '@/lib/mongo/audit';
 import { findServerJsOperators } from '@/lib/mongo/pipeline';
 import {
 	documentRevision,
@@ -53,6 +54,21 @@ function failure(error: string): ActionResult<never> {
 
 function success<T>(data: T): ActionResult<T> {
 	return { success: true, data };
+}
+
+async function denied(
+	action: string,
+	error: string,
+	details: Pick<AuditEvent, 'database' | 'collection' | 'target'>,
+): Promise<ActionResult<never>> {
+	audit({
+		action,
+		actor: describeActor(await getAccessContext()),
+		outcome: 'denied',
+		...details,
+		detail: error,
+	});
+	return failure(error);
 }
 
 function maxPageSize(): number {
@@ -150,7 +166,7 @@ export const collectSidebarDatabaseInformation = async (): Promise<ActionResult<
 		const collectionsResult = await mongo.getDatabaseCollections(database.name);
 		if (!collectionsResult.success) {
 			console.warn(
-				`[mongonaut] could not list collections of "${database.name}": ${collectionsResult.error}`,
+				`[mongonaut] could not list collections of ${JSON.stringify(database.name)}: ${JSON.stringify(collectionsResult.error)}`,
 			);
 			continue;
 		}
@@ -458,7 +474,8 @@ export const runWritePipeline = async (
 	}
 
 	const guard = await guardAggregation(database, collection, pipeline);
-	if (!guard.allowed) return failure(guard.error);
+	if (!guard.allowed)
+		return denied('collection.aggregate.write', guard.error, { database, collection });
 	if (!guard.hasWriteStage) return success({ executed: false });
 
 	const result = await mongo.runWritePipeline(database, collection, pipeline);
@@ -480,17 +497,7 @@ export const addDocuments = async (
 	documentJson: string,
 ): Promise<ActionResult<{ insertedCount: number }>> => {
 	const guard = await guardAccess({ database, collection, write: true });
-	if (!guard.allowed) {
-		audit({
-			action: 'document.insert',
-			actor: describeActor(await getAccessContext()),
-			outcome: 'denied',
-			database,
-			collection,
-			detail: guard.error,
-		});
-		return failure(guard.error);
-	}
+	if (!guard.allowed) return denied('document.insert', guard.error, { database, collection });
 
 	let documents: Document[];
 	try {
@@ -525,7 +532,8 @@ export const updateDocument = async (
 	expectedRevision?: string,
 ): Promise<ActionResult<{ modified: boolean }>> => {
 	const guard = await guardAccess({ database, collection, write: true });
-	if (!guard.allowed) return failure(guard.error);
+	if (!guard.allowed)
+		return denied('document.update', guard.error, { database, collection, target: idJson });
 
 	let documentId: unknown;
 	let replacement: Document;
@@ -575,7 +583,8 @@ export const deleteDocument = async (
 	idJson: string,
 ): Promise<ActionResult<{ deleted: boolean }>> => {
 	const guard = await guardAccess({ database, collection, write: true });
-	if (!guard.allowed) return failure(guard.error);
+	if (!guard.allowed)
+		return denied('document.delete', guard.error, { database, collection, target: idJson });
 
 	let documentId: unknown;
 	try {
@@ -604,7 +613,7 @@ export const deleteAllDocuments = async (
 	collection: string,
 ): Promise<ActionResult<{ deletedCount: number }>> => {
 	const guard = await guardAccess({ database, collection, write: true });
-	if (!guard.allowed) return failure(guard.error);
+	if (!guard.allowed) return denied('document.deleteAll', guard.error, { database, collection });
 
 	const result = await mongo.deleteAllDocuments(database, collection);
 	audit({
@@ -624,7 +633,7 @@ export const createCollection = async (
 	collection: string,
 ): Promise<ActionResult> => {
 	const guard = await guardAccess({ database, write: true });
-	if (!guard.allowed) return failure(guard.error);
+	if (!guard.allowed) return denied('collection.create', guard.error, { database, collection });
 
 	const invalid = validateCollectionName(collection);
 	if (invalid) return failure(invalid);
@@ -647,9 +656,9 @@ export const createCollection = async (
 };
 
 export const createDatabase = async (database: string): Promise<ActionResult> => {
-	if (isGlobalReadonly()) return failure('Mongonaut is running in read-only mode');
+	if (isGlobalReadonly()) return denied('database.create', READONLY_MESSAGE, { database });
 	const guard = await requireInstanceAdmin();
-	if (!guard.allowed) return failure(guard.error);
+	if (!guard.allowed) return denied('database.create', guard.error, { database });
 
 	if (typeof database !== 'string') return failure('Invalid database name');
 	const invalid = validateDatabaseName(database);
@@ -672,17 +681,7 @@ export const dropCollection = async (
 	collection: string,
 ): Promise<ActionResult> => {
 	const guard = await guardAccess({ database, collection, write: true });
-	if (!guard.allowed) {
-		audit({
-			action: 'collection.drop',
-			actor: describeActor(await getAccessContext()),
-			outcome: 'denied',
-			database,
-			collection,
-			detail: guard.error,
-		});
-		return failure(guard.error);
-	}
+	if (!guard.allowed) return denied('collection.drop', guard.error, { database, collection });
 
 	const result = await mongo.dropCollection(database, collection);
 	audit({
@@ -702,9 +701,15 @@ export const renameCollection = async (
 	newName: string,
 ): Promise<ActionResult> => {
 	const guard = await guardAccess({ database, collection, write: true });
-	if (!guard.allowed) return failure(guard.error);
+	if (!guard.allowed)
+		return denied('collection.rename', guard.error, { database, collection, target: newName });
 	const targetGuard = await guardAccess({ database, collection: newName, write: true });
-	if (!targetGuard.allowed) return failure(targetGuard.error);
+	if (!targetGuard.allowed)
+		return denied('collection.rename', targetGuard.error, {
+			database,
+			collection,
+			target: newName,
+		});
 
 	const invalid = validateCollectionName(newName);
 	if (invalid) return failure(invalid);
@@ -733,9 +738,19 @@ export const duplicateCollection = async (
 	targetName: string,
 ): Promise<ActionResult> => {
 	const readGuard = await guardAccess({ database, collection });
-	if (!readGuard.allowed) return failure(readGuard.error);
+	if (!readGuard.allowed)
+		return denied('collection.duplicate', readGuard.error, {
+			database,
+			collection,
+			target: targetName,
+		});
 	const writeGuard = await guardAccess({ database, collection: targetName, write: true });
-	if (!writeGuard.allowed) return failure(writeGuard.error);
+	if (!writeGuard.allowed)
+		return denied('collection.duplicate', writeGuard.error, {
+			database,
+			collection,
+			target: targetName,
+		});
 
 	const invalid = validateCollectionName(targetName);
 	if (invalid) return failure(invalid);
@@ -763,18 +778,9 @@ export const duplicateCollection = async (
 };
 
 export const dropDatabase = async (database: string): Promise<ActionResult> => {
-	if (isGlobalReadonly()) return failure('Mongonaut is running in read-only mode');
+	if (isGlobalReadonly()) return denied('database.drop', READONLY_MESSAGE, { database });
 	const guard = await requireInstanceAdmin();
-	if (!guard.allowed) {
-		audit({
-			action: 'database.drop',
-			actor: describeActor(await getAccessContext()),
-			outcome: 'denied',
-			database,
-			detail: guard.error,
-		});
-		return failure(guard.error);
-	}
+	if (!guard.allowed) return denied('database.drop', guard.error, { database });
 	// An empty name would make the driver drop the connection string's default database.
 	if (typeof database !== 'string' || database === '') return failure('Invalid database name');
 	if (isHiddenDb(database)) return failure('Reserved database name');
@@ -813,7 +819,7 @@ export const createIndex = async (
 	input: CreateIndexInput,
 ): Promise<ActionResult<{ name: string }>> => {
 	const guard = await guardAccess({ database, collection, write: true });
-	if (!guard.allowed) return failure(guard.error);
+	if (!guard.allowed) return denied('index.create', guard.error, { database, collection });
 
 	let keys: IndexSpecification;
 	try {
@@ -859,7 +865,8 @@ export const dropIndex = async (
 	indexName: string,
 ): Promise<ActionResult> => {
 	const guard = await guardAccess({ database, collection, write: true });
-	if (!guard.allowed) return failure(guard.error);
+	if (!guard.allowed)
+		return denied('index.drop', guard.error, { database, collection, target: indexName });
 	if (indexName === '_id_') return failure('The _id index cannot be dropped');
 
 	const result = await mongo.dropIndex(database, collection, indexName);

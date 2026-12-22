@@ -47,7 +47,10 @@ export async function GET(req: NextRequest) {
 	const providerError = url.searchParams.get('error');
 
 	if (providerError) {
-		console.error('[auth] OIDC provider returned error:', providerError);
+		console.error(
+			'[auth] OIDC provider returned error:',
+			JSON.stringify(providerError.slice(0, 200)),
+		);
 		return loginErrorRedirect(req, 'provider_error');
 	}
 	if (!code || !state) {

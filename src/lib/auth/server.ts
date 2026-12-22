@@ -36,6 +36,7 @@ export interface AccessContext {
 	authenticated: boolean;
 	account: AccountDoc | null;
 	oidcGroups?: string[];
+	oidcUser?: string;
 }
 
 export type GuardFailure = { allowed: false; error: string };
@@ -81,7 +82,13 @@ export async function getAccessContext(): Promise<AccessContext> {
 		if (!cfg.oidc) {
 			return { mode: 'OIDC', authenticated: false, account: null };
 		}
-		return { mode: 'OIDC', authenticated: true, account: null, oidcGroups: session.groups };
+		return {
+			mode: 'OIDC',
+			authenticated: true,
+			account: null,
+			oidcGroups: session.groups,
+			oidcUser: session.email ?? session.sub,
+		};
 	}
 	return { mode: cfg.mode, authenticated: true, account: null };
 }
@@ -93,7 +100,7 @@ export function describeActor(ctx: AccessContext): string {
 		case 'STATIC_PASSWORD':
 			return ctx.authenticated ? 'static-password' : 'unauthenticated';
 		case 'OIDC':
-			return ctx.authenticated ? 'oidc' : 'unauthenticated';
+			return ctx.authenticated ? `oidc:${ctx.oidcUser ?? 'unknown'}` : 'unauthenticated';
 		default:
 			return 'auth-disabled';
 	}

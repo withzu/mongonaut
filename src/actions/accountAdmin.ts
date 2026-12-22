@@ -1,6 +1,6 @@
 'use server';
 
-import { describeActor, requireAdmin } from '@/lib/auth/server';
+import { describeActor, getAccessContext, requireAdmin } from '@/lib/auth/server';
 import {
 	createAccount,
 	deleteAccount,
@@ -24,6 +24,21 @@ function errorMessage(error: unknown): string {
 	if (error instanceof DuplicateEmailError) return error.message;
 	if (error instanceof Error) return error.message;
 	return 'An unknown error occurred';
+}
+
+async function denied(
+	action: string,
+	error: string,
+	target?: string,
+): Promise<{ success: false; error: string }> {
+	audit({
+		action,
+		actor: describeActor(await getAccessContext()),
+		outcome: 'denied',
+		target,
+		detail: error,
+	});
+	return { success: false, error };
 }
 
 function validateGrants(grants: unknown): Grant[] {
@@ -53,7 +68,7 @@ export async function createAccountAction(
 	input: CreateAccountActionInput,
 ): Promise<AdminResult<PublicAccount>> {
 	const guard = await requireAdmin();
-	if (!guard.allowed) return { success: false, error: guard.error };
+	if (!guard.allowed) return denied('account.create', guard.error, input.email?.trim());
 
 	const email = input.email?.trim() ?? '';
 	if (!EMAIL_PATTERN.test(email)) {
@@ -95,7 +110,7 @@ export async function updateAccountAction(
 	patch: UpdateAccountActionInput,
 ): Promise<AdminResult> {
 	const guard = await requireAdmin();
-	if (!guard.allowed) return { success: false, error: guard.error };
+	if (!guard.allowed) return denied('account.update', guard.error, id);
 
 	if (patch.email !== undefined && !EMAIL_PATTERN.test(patch.email.trim())) {
 		return { success: false, error: 'Please provide a valid email address' };
@@ -123,7 +138,7 @@ export async function updateAccountAction(
 
 export async function setAccountPasswordAction(id: string, password: string): Promise<AdminResult> {
 	const guard = await requireAdmin();
-	if (!guard.allowed) return { success: false, error: guard.error };
+	if (!guard.allowed) return denied('account.resetPassword', guard.error, id);
 	const passwordError = validatePassword(password);
 	if (passwordError) return { success: false, error: passwordError };
 	try {
@@ -142,7 +157,7 @@ export async function setAccountPasswordAction(id: string, password: string): Pr
 
 export async function deleteAccountAction(id: string): Promise<AdminResult> {
 	const guard = await requireAdmin();
-	if (!guard.allowed) return { success: false, error: guard.error };
+	if (!guard.allowed) return denied('account.delete', guard.error, id);
 	if (guard.ctx.account?._id.toString() === id) {
 		return { success: false, error: 'You cannot delete your own account' };
 	}

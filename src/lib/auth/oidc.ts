@@ -103,7 +103,7 @@ export async function exchangeCodeForTokens(
 
 	if (!res.ok) {
 		const text = await res.text();
-		throw new Error(`Token exchange failed (${res.status}): ${text.slice(0, 500)}`);
+		throw new Error(`Token exchange failed (${res.status}): ${JSON.stringify(text.slice(0, 500))}`);
 	}
 	const json = (await res.json()) as TokenResponse;
 	if (!json.id_token) {

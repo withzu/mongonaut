@@ -287,7 +287,10 @@ export class MongoController {
 				try {
 					await target.createIndex(key, { name, ...options });
 				} catch (indexError) {
-					console.warn(`Could not recreate index ${name} on ${targetName}:`, indexError);
+					console.warn(
+						`Could not recreate index ${JSON.stringify(name)} on ${JSON.stringify(targetName)}:`,
+						JSON.stringify(String(indexError)),
+					);
 				}
 			}
 			return undefined;
