@@ -27,6 +27,8 @@ import { audit } from '@/lib/mongo/audit';
 
 export const runtime = 'nodejs';
 
+const STATIC_ACCOUNT = 'static-user';
+
 function timingSafeEqualStrings(a: string, b: string): boolean {
 	const enc = new TextEncoder();
 	const aBytes = enc.encode(a);
@@ -118,13 +120,13 @@ export async function POST(req: NextRequest) {
 				{ status: 500 },
 			);
 		}
-		const attempt = beginLoginAttempt(clientKey);
+		const attempt = beginLoginAttempt(clientKey, STATIC_ACCOUNT);
 		if (!attempt.allowed) return tooManyAttempts(attempt.retryAfterSeconds);
 		if (!creds.password || !timingSafeEqualStrings(creds.password, cfg.staticPassword)) {
 			audit({ action: 'auth.login', actor: 'static-password', outcome: 'denied' });
 			return failureResponse(clientKey, 'Invalid password');
 		}
-		recordLoginSuccess(clientKey);
+		recordLoginSuccess(clientKey, STATIC_ACCOUNT);
 		audit({ action: 'auth.login', actor: 'static-password', outcome: 'success' });
 		const { token } = await createSessionToken(
 			cfg,
@@ -135,7 +137,7 @@ export async function POST(req: NextRequest) {
 		return successResponse(req, token, next, cfg.sessionTtlSeconds);
 	}
 
-	const attempt = beginLoginAttempt(clientKey);
+	const attempt = beginLoginAttempt(clientKey, creds.email ?? '');
 	if (!attempt.allowed) return tooManyAttempts(attempt.retryAfterSeconds);
 
 	let account: AccountDoc | null = null;
@@ -164,7 +166,7 @@ export async function POST(req: NextRequest) {
 		return failureResponse(clientKey, 'Invalid email or password');
 	}
 
-	recordLoginSuccess(clientKey);
+	recordLoginSuccess(clientKey, account.email);
 	audit({
 		action: 'auth.login',
 		actor: `account:${account.email}`,

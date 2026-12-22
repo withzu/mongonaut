@@ -65,7 +65,7 @@ export async function POST(req: NextRequest) {
 	const name = typeof body?.name === 'string' && body.name.trim() ? body.name.trim() : undefined;
 
 	if (!EMAIL_PATTERN.test(email)) {
-		recordLoginFailure(clientKey);
+		recordLoginFailure(clientKey, 'setup');
 		return NextResponse.json(
 			{ ok: false, error: 'Please provide a valid email address' },
 			{ status: 400 },
@@ -73,7 +73,7 @@ export async function POST(req: NextRequest) {
 	}
 	const passwordError = validatePassword(password);
 	if (passwordError) {
-		recordLoginFailure(clientKey);
+		recordLoginFailure(clientKey, 'setup');
 		return NextResponse.json({ ok: false, error: passwordError }, { status: 400 });
 	}
 

@@ -5,6 +5,7 @@ interface Bucket {
 	failures: number;
 	firstFailureAt: number;
 	lockedUntil: number | null;
+	failuresByAccount: Map<string, number>;
 }
 
 interface RateLimitConfig {
@@ -96,6 +97,7 @@ export function checkLoginRateLimit(clientKey: string): RateLimitDecision {
 
 function bumpBucket(
 	key: string,
+	account: string,
 	now: number,
 	maxAttempts: number,
 	windowMs: number,
@@ -107,9 +109,10 @@ function bumpBucket(
 		(bucket.lockedUntil && bucket.lockedUntil <= now) ||
 		now - bucket.firstFailureAt > windowMs;
 	if (expired) {
-		bucket = { failures: 0, firstFailureAt: now, lockedUntil: null };
+		bucket = { failures: 0, firstFailureAt: now, lockedUntil: null, failuresByAccount: new Map() };
 	}
 	bucket!.failures += 1;
+	bucket!.failuresByAccount.set(account, (bucket!.failuresByAccount.get(account) ?? 0) + 1);
 	if (bucket!.failures >= maxAttempts) {
 		bucket!.lockedUntil = now + lockoutMs;
 	}
@@ -117,41 +120,66 @@ function bumpBucket(
 	return bucket!;
 }
 
-function undoBump(key: string, bucket: Bucket, maxAttempts: number) {
-	if (buckets.get(key) !== bucket) return;
-	bucket.failures -= 1;
+function removeFailures(key: string, account: string, count: number, maxAttempts: number) {
+	const bucket = buckets.get(key);
+	const counted = bucket?.failuresByAccount.get(account) ?? 0;
+	const removed = Math.min(count, counted);
+	if (!bucket || removed === 0) return;
+	if (removed === counted) bucket.failuresByAccount.delete(account);
+	else bucket.failuresByAccount.set(account, counted - removed);
+	bucket.failures -= removed;
 	if (bucket.failures < maxAttempts) bucket.lockedUntil = null;
 	if (bucket.failures <= 0) buckets.delete(key);
+}
+
+function undoBump(key: string, account: string, bucket: Bucket, maxAttempts: number) {
+	if (buckets.get(key) === bucket) removeFailures(key, account, 1, maxAttempts);
+}
+
+function accountKey(account: string): string {
+	return account.trim().toLowerCase().slice(0, 320);
+}
+
+function globalAccountKey(clientKey: string, account: string): string {
+	return `${clientKey} ${accountKey(account)}`;
 }
 
 export type LoginAttempt =
 	{ allowed: true; release: () => void } | { allowed: false; retryAfterSeconds: number };
 
-export function beginLoginAttempt(clientKey: string): LoginAttempt {
+export function beginLoginAttempt(clientKey: string, account: string): LoginAttempt {
 	const decision = checkLoginRateLimit(clientKey);
 	if (!decision.allowed) return { allowed: false, retryAfterSeconds: decision.retryAfterSeconds };
 
 	const cfg = getConfig();
-	const { client, global } = countFailure(clientKey);
+	const { client, global } = countFailure(clientKey, account);
 	let released = false;
 	return {
 		allowed: true,
 		release: () => {
 			if (released) return;
 			released = true;
-			undoBump(clientKey, client, cfg.maxAttempts);
-			undoBump(GLOBAL_KEY, global, cfg.globalMaxAttempts);
+			undoBump(clientKey, accountKey(account), client, cfg.maxAttempts);
+			undoBump(GLOBAL_KEY, globalAccountKey(clientKey, account), global, cfg.globalMaxAttempts);
 		},
 	};
 }
 
-function countFailure(clientKey: string): { client: Bucket; global: Bucket } {
+function countFailure(clientKey: string, account: string): { client: Bucket; global: Bucket } {
 	const cfg = getConfig();
 	const now = Date.now();
 	return {
-		client: bumpBucket(clientKey, now, cfg.maxAttempts, cfg.windowMs, cfg.lockoutMs),
+		client: bumpBucket(
+			clientKey,
+			accountKey(account),
+			now,
+			cfg.maxAttempts,
+			cfg.windowMs,
+			cfg.lockoutMs,
+		),
 		global: bumpBucket(
 			GLOBAL_KEY,
+			globalAccountKey(clientKey, account),
 			now,
 			cfg.globalMaxAttempts,
 			cfg.globalWindowMs,
@@ -160,13 +188,14 @@ function countFailure(clientKey: string): { client: Bucket; global: Bucket } {
 	};
 }
 
-export function recordLoginFailure(clientKey: string): void {
-	countFailure(clientKey);
+export function recordLoginFailure(clientKey: string, account: string): void {
+	countFailure(clientKey, account);
 }
 
-export function recordLoginSuccess(clientKey: string): void {
-	buckets.delete(clientKey);
-	buckets.delete(GLOBAL_KEY);
+export function recordLoginSuccess(clientKey: string, account: string): void {
+	const cfg = getConfig();
+	removeFailures(clientKey, accountKey(account), Infinity, cfg.maxAttempts);
+	removeFailures(GLOBAL_KEY, globalAccountKey(clientKey, account), Infinity, cfg.globalMaxAttempts);
 }
 
 export function getClientKey(req: NextRequest): string {

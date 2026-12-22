@@ -49,7 +49,7 @@ export async function POST(req: NextRequest) {
 	const currentPassword = typeof body?.currentPassword === 'string' ? body.currentPassword : '';
 	const newPassword = typeof body?.newPassword === 'string' ? body.newPassword : '';
 
-	const attempt = beginLoginAttempt(getClientKey(req));
+	const attempt = beginLoginAttempt(getClientKey(req), account.email);
 	if (!attempt.allowed) {
 		return NextResponse.json(
 			{ ok: false, error: 'Too many attempts. Please try again later.' },
