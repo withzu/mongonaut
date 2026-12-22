@@ -208,10 +208,11 @@ several instances on one host keep separate sessions.
 
 ```bash
 docker run --rm \
-  -p 8081:8081 \
+  -p 127.0.0.1:8081:8081 \
   -e MONGO_CONNECTION_URL="mongodb://host.docker.internal:27017/" \
   -e MONGONAUT_BASE_PATH="/mongonaut" \
   -e MONGONAUT_EXTERNAL_URL="https://tools.example.com" \
+  -e MONGONAUT_TRUSTED_PROXY_HOPS="1" \
   -e MONGONAUT_AUTH_SECRET="$(openssl rand -hex 32)" \
   ghcr.io/withzu/mongonaut:latest
 ```
@@ -222,6 +223,7 @@ The reverse proxy forwards the path unchanged, prefix included:
 location /mongonaut {
     proxy_pass http://127.0.0.1:8081;
     proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;
 }
 ```
@@ -454,8 +456,20 @@ These settings apply to static password and account logins.
 Per client limits need a trustworthy client address. Since any caller can send an
 `X-Forwarded-For` header, Mongonaut only reads it when `MONGONAUT_TRUSTED_PROXY_HOPS` is at least
 `1`. Set it to the number of proxies you control, for example `1` behind a single nginx, Traefik,
-or Cloudflare Tunnel. With the default of `0` the header is ignored and all direct callers share one
-limit.
+or Cloudflare Tunnel.
+
+* With the default of `0` the header is ignored and all callers share one limit. Five failed attempts
+  by one person then lock everyone out for 15 minutes, so always set the value behind a proxy.
+* Do not set it higher than the actual number of proxies. Mongonaut would then trust a part of the
+  header that the caller controls, and the per client limit could be bypassed.
+* Make sure Mongonaut is only reachable through the proxy, for example by publishing the port as
+  `127.0.0.1:8081:8081`. Anyone who reaches it directly could forge the header.
+* The proxy has to append the client address to `X-Forwarded-For`. nginx does not do this by default
+  and passes on whatever the caller sent, so add this line to the `location` block:
+
+```nginx
+proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+```
 
 ### OpenID Connect
 
