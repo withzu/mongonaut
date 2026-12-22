@@ -5,17 +5,21 @@ import { readSessionToken, SESSION_COOKIE } from '@/lib/auth/session';
 import { isBotBlockingEnabled, ROBOTS_DIRECTIVES, shouldBlockAsBot } from '@/lib/bots';
 import { COOKIE_PATH, withBasePath } from '@/lib/base-path';
 
-const PUBLIC_PREFIXES = ['/login', '/setup', '/api/auth/'];
-const PUBLIC_FILES = ['/favicon.ico', '/robots.txt', '/api/health', '/api/ready'];
+const PUBLIC_PATHS = [
+	'/login',
+	'/setup',
+	'/favicon.ico',
+	'/icon.png',
+	'/robots.txt',
+	'/api/health',
+	'/api/ready',
+];
+const isDev = process.env.NODE_ENV !== 'production';
 
 function isPublic(pathname: string): boolean {
-	if (PUBLIC_FILES.includes(pathname)) return true;
-	if (pathname.startsWith('/_next/')) return true;
-	if (pathname.startsWith('/images/')) return true;
-	for (const prefix of PUBLIC_PREFIXES) {
-		if (pathname === prefix || pathname.startsWith(prefix)) return true;
-	}
-	return false;
+	if (PUBLIC_PATHS.includes(pathname)) return true;
+	if (pathname.startsWith('/api/auth/')) return true;
+	return isDev && pathname.startsWith('/_next/');
 }
 
 export async function proxy(req: NextRequest) {
@@ -62,7 +66,8 @@ export async function proxy(req: NextRequest) {
 }
 
 export const config = {
-	// "/" is listed on its own: under a base path, the root URL ("/mongonaut", without a trailing
-	// slash) reaches the proxy with an empty pathname, which the catch-all pattern does not match.
-	matcher: ['/', '/((?!_next/static/|_next/image$|images/|favicon\\.ico$|robots\\.txt$).*)'],
+	matcher: [
+		'/',
+		'/((?!_next/static/|_next/image$|images/(?:logo|logo-mark|github-mark|zu/logo|zu/logo-dark)\\.(?:svg|png)$|favicon\\.ico$|robots\\.txt$).*)',
+	],
 };
