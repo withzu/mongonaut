@@ -8,12 +8,7 @@ import {
 	readSessionToken,
 	SESSION_COOKIE,
 } from '@/lib/auth/session';
-import {
-	checkLoginRateLimit,
-	getClientKey,
-	recordLoginFailure,
-	retryAfterHeaders,
-} from '@/lib/auth/rate-limit';
+import { beginLoginAttempt, getClientKey, retryAfterHeaders } from '@/lib/auth/rate-limit';
 import {
 	findAccountById,
 	setAccountPassword,
@@ -50,26 +45,25 @@ export async function POST(req: NextRequest) {
 		return NextResponse.json({ ok: false, error: 'Not authenticated' }, { status: 401 });
 	}
 
-	const clientKey = getClientKey(req);
-	const limit = checkLoginRateLimit(clientKey);
-	if (!limit.allowed) {
-		return NextResponse.json(
-			{ ok: false, error: 'Too many attempts. Please try again later.' },
-			{ status: 429, headers: retryAfterHeaders(limit) },
-		);
-	}
-
 	const body = (await req.json().catch(() => null)) as Body | null;
 	const currentPassword = typeof body?.currentPassword === 'string' ? body.currentPassword : '';
 	const newPassword = typeof body?.newPassword === 'string' ? body.newPassword : '';
+
+	const attempt = beginLoginAttempt(getClientKey(req));
+	if (!attempt.allowed) {
+		return NextResponse.json(
+			{ ok: false, error: 'Too many attempts. Please try again later.' },
+			{
+				status: 429,
+				headers: retryAfterHeaders({ ...attempt, remainingAttempts: 0 }),
+			},
+		);
+	}
 
 	const currentValid =
 		(await verifyPassword(account.passwordHash, currentPassword)) ||
 		(await verifyRecovery(account, currentPassword));
 	if (!currentValid) {
-		// Counts towards the limit, but a wrong current password must not clear the
-		// login counters of an already authenticated session.
-		recordLoginFailure(clientKey);
 		audit({
 			action: 'auth.changePassword',
 			actor: `account:${account.email}`,
@@ -81,6 +75,8 @@ export async function POST(req: NextRequest) {
 			{ status: 401 },
 		);
 	}
+
+	attempt.release();
 
 	const passwordError = validatePassword(newPassword);
 	if (passwordError) {

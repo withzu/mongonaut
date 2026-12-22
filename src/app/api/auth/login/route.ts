@@ -8,9 +8,9 @@ import {
 	SESSION_COOKIE,
 } from '@/lib/auth/session';
 import {
+	beginLoginAttempt,
 	checkLoginRateLimit,
 	getClientKey,
-	recordLoginFailure,
 	recordLoginSuccess,
 	retryAfterHeaders,
 } from '@/lib/auth/rate-limit';
@@ -19,6 +19,7 @@ import {
 	findAccountByEmail,
 	verifyPassword,
 	verifyRecovery,
+	type AccountDoc,
 } from '@/lib/auth/accounts';
 import { safeInternalPath } from '@/lib/auth/redirect';
 import { CROSS_SITE_ERROR, isSameOriginRequest } from '@/lib/auth/origin';
@@ -72,8 +73,8 @@ function tooManyAttempts(retryAfterSeconds: number) {
 	);
 }
 
+// The failure itself is already counted by beginLoginAttempt.
 function failureResponse(clientKey: string, message: string) {
-	recordLoginFailure(clientKey);
 	const after = checkLoginRateLimit(clientKey);
 	if (!after.allowed) return tooManyAttempts(after.retryAfterSeconds);
 	return NextResponse.json({ ok: false, error: message }, { status: 401 });
@@ -107,9 +108,6 @@ export async function POST(req: NextRequest) {
 	}
 
 	const clientKey = getClientKey(req);
-	const limit = checkLoginRateLimit(clientKey);
-	if (!limit.allowed) return tooManyAttempts(limit.retryAfterSeconds);
-
 	const creds = await readCredentials(req);
 	const next = safeInternalPath(new URL(req.url).searchParams.get('next'));
 
@@ -120,6 +118,8 @@ export async function POST(req: NextRequest) {
 				{ status: 500 },
 			);
 		}
+		const attempt = beginLoginAttempt(clientKey);
+		if (!attempt.allowed) return tooManyAttempts(attempt.retryAfterSeconds);
 		if (!creds.password || !timingSafeEqualStrings(creds.password, cfg.staticPassword)) {
 			audit({ action: 'auth.login', actor: 'static-password', outcome: 'denied' });
 			return failureResponse(clientKey, 'Invalid password');
@@ -135,14 +135,23 @@ export async function POST(req: NextRequest) {
 		return successResponse(req, token, next, cfg.sessionTtlSeconds);
 	}
 
-	const account = creds.email ? await findAccountByEmail(creds.email) : null;
+	const attempt = beginLoginAttempt(clientKey);
+	if (!attempt.allowed) return tooManyAttempts(attempt.retryAfterSeconds);
+
+	let account: AccountDoc | null = null;
 	let valid = false;
 	let recovery = false;
-	if (account && !account.disabled) {
-		valid = await verifyPassword(account.passwordHash, creds.password);
-		if (!valid) recovery = await verifyRecovery(account, creds.password);
-	} else {
-		await dummyVerify(creds.password);
+	try {
+		account = creds.email ? await findAccountByEmail(creds.email) : null;
+		if (account && !account.disabled) {
+			valid = await verifyPassword(account.passwordHash, creds.password);
+			if (!valid) recovery = await verifyRecovery(account, creds.password);
+		} else {
+			await dummyVerify(creds.password);
+		}
+	} catch (error) {
+		attempt.release();
+		throw error;
 	}
 
 	if (!account || account.disabled || (!valid && !recovery)) {

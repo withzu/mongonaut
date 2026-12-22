@@ -100,7 +100,7 @@ function bumpBucket(
 	maxAttempts: number,
 	windowMs: number,
 	lockoutMs: number,
-) {
+): Bucket {
 	let bucket = buckets.get(key);
 	const expired =
 		!bucket ||
@@ -114,13 +114,54 @@ function bumpBucket(
 		bucket!.lockedUntil = now + lockoutMs;
 	}
 	buckets.set(key, bucket!);
+	return bucket!;
+}
+
+function undoBump(key: string, bucket: Bucket, maxAttempts: number) {
+	if (buckets.get(key) !== bucket) return;
+	bucket.failures -= 1;
+	if (bucket.failures < maxAttempts) bucket.lockedUntil = null;
+	if (bucket.failures <= 0) buckets.delete(key);
+}
+
+export type LoginAttempt =
+	{ allowed: true; release: () => void } | { allowed: false; retryAfterSeconds: number };
+
+export function beginLoginAttempt(clientKey: string): LoginAttempt {
+	const decision = checkLoginRateLimit(clientKey);
+	if (!decision.allowed) return { allowed: false, retryAfterSeconds: decision.retryAfterSeconds };
+
+	const cfg = getConfig();
+	const { client, global } = countFailure(clientKey);
+	let released = false;
+	return {
+		allowed: true,
+		release: () => {
+			if (released) return;
+			released = true;
+			undoBump(clientKey, client, cfg.maxAttempts);
+			undoBump(GLOBAL_KEY, global, cfg.globalMaxAttempts);
+		},
+	};
+}
+
+function countFailure(clientKey: string): { client: Bucket; global: Bucket } {
+	const cfg = getConfig();
+	const now = Date.now();
+	return {
+		client: bumpBucket(clientKey, now, cfg.maxAttempts, cfg.windowMs, cfg.lockoutMs),
+		global: bumpBucket(
+			GLOBAL_KEY,
+			now,
+			cfg.globalMaxAttempts,
+			cfg.globalWindowMs,
+			cfg.globalWindowMs,
+		),
+	};
 }
 
 export function recordLoginFailure(clientKey: string): void {
-	const cfg = getConfig();
-	const now = Date.now();
-	bumpBucket(clientKey, now, cfg.maxAttempts, cfg.windowMs, cfg.lockoutMs);
-	bumpBucket(GLOBAL_KEY, now, cfg.globalMaxAttempts, cfg.globalWindowMs, cfg.globalWindowMs);
+	countFailure(clientKey);
 }
 
 export function recordLoginSuccess(clientKey: string): void {
