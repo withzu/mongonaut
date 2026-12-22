@@ -11,6 +11,7 @@ import {
 import type { Collection, Database, ServerInfo } from '@/lib/types/mongo';
 import { clampInt, envBool, envInt } from '@/lib/env';
 import {
+	accessAllowed,
 	canAdministerInstance,
 	canReadCollection,
 	canReadDatabase,
@@ -118,6 +119,8 @@ export const listDatabases = async (): Promise<
 	ActionResult<{ databases: { name: string; sizeOnDisk?: number }[]; totalSize: number }>
 > => {
 	const ctx = await getAccessContext();
+	if (!accessAllowed(ctx, {})) return success({ databases: [], totalSize: 0 });
+
 	const result = await mongo.listDatabases();
 	if (!result.success) return result;
 
@@ -130,6 +133,8 @@ export const listDatabases = async (): Promise<
 
 export const collectSidebarDatabaseInformation = async (): Promise<ActionResult<Database[]>> => {
 	const ctx = await getAccessContext();
+	if (!accessAllowed(ctx, {})) return success([]);
+
 	const databasesResult = await mongo.listDatabases();
 	if (!databasesResult.success) return databasesResult;
 
